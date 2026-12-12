@@ -26,6 +26,7 @@ env:
   RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
   # В этом WSL нужны Rust, gtk4, webkitgtk-6.0, pkgconf и base-devel (makepkg).
   WSL_DISTRO: cachyos
+  RUSTUP_TOOLCHAIN: stable
 
 jobs:
   release:
@@ -43,7 +44,9 @@ jobs:
         with:
           node-version: 22
 
-      - uses: dtolnay/rust-toolchain@stable
+      # dtolnay/rust-toolchain needs bash, which Git for Windows does not add to PATH.
+      - name: Update Rust
+        run: rustup toolchain install stable --profile minimal --no-self-update
 
       - name: Check that the tag matches the version
         run: |
