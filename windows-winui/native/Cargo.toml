@@ -1,0 +1,25 @@
+[package]
+name = "lampa-ffi"
+version = "1.1.0"
+description = "C ABI над lampa-core для оболочки WinUI 3"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[lib]
+name = "lampa_ffi"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+lampa-core = { path = "../../lampa-core" }
+serde_json = "1"
+tokio = { version = "1.53.1", features = ["rt", "rt-multi-thread"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
