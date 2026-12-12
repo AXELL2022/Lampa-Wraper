@@ -1,9 +1,9 @@
 //! Update check and verified download for the native shells.
 //!
-//! The release manifest (`latest.json`, the same one the Tauri updater reads)
+//! The release manifest (`latest.json`, the same one the Tauri updater of 1.0.x reads)
 //! carries the version, the notes from CHANGELOG and, per platform, the
-//! download URL with a minisign signature made by the release key (the key in
-//! `tauri.conf.json`). The shell shows the notes; right before acting it checks
+//! download URL with a minisign signature made by the release key (the same
+//! key as in 1.0.x). The shell shows the notes; right before acting it checks
 //! the manifest again, and only the reviewed release ([`UpdateInfo::same_release`])
 //! may be downloaded. A download is accepted only when its signature verifies
 //! against [`UPDATE_PUBKEY`]; nothing is installed by this module.

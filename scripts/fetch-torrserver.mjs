@@ -4,7 +4,7 @@
 //   node scripts/fetch-torrserver.mjs --force          — перекачать (обновить TorrServer)
 // Версия: последний стабильный релиз ветки MatriX (ветка Silo экспериментальная, с другим CLI);
 // конкретный тег можно задать в TORRSERVER_VERSION (например MatriX.151).
-import { copyFileSync, existsSync, mkdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -24,17 +24,8 @@ const { asset: ASSET, magic } = TARGETS[platform];
 const target = join(dir, ASSET);
 const force = process.argv.includes('--force');
 
-// Tauri-сборка берёт тот же файл под своим именем
-function copyForTauri() {
-  if (platform !== 'windows' || !existsSync(join(root, 'src-tauri'))) return;
-  const sidecar = join(root, 'src-tauri', 'binaries');
-  mkdirSync(sidecar, { recursive: true });
-  copyFileSync(target, join(sidecar, 'TorrServer-x86_64-pc-windows-msvc.exe'));
-}
-
 if (existsSync(target) && statSync(target).size > 1_000_000 && !force) {
   console.log('TorrServer уже есть:', target);
-  copyForTauri();
   process.exit(0);
 }
 
@@ -74,4 +65,3 @@ mkdirSync(dir, { recursive: true });
 writeFileSync(target + '.tmp', buf);
 renameSync(target + '.tmp', target);
 console.log(`TorrServer сохранён (${(buf.length / 1048576).toFixed(1)} МБ):`, target);
-copyForTauri();
