@@ -78,7 +78,12 @@ function Run-Uninstall {
     $p.WaitForExit()
     for ($i = 0; $i -lt 120 -and (Test-Path $dir); $i++) { Start-Sleep -Milliseconds 500 }
 }
-foreach ($guard in @($dir, $oldDir, $startMenu, $desktop)) { if (Test-Path $guard) { throw "leftover from an earlier run: $guard" } }
+$taskbar = Join-Path $work 'taskbar'
+$foreignExe = Join-Path $work 'foreign.exe'
+$desktop2 = Join-Path ([Environment]::GetFolderPath('Desktop')) "$key Desktop.lnk"
+$startMenu2 = Join-Path ([Environment]::GetFolderPath('Programs')) "$key Desktop.lnk"
+function New-Link([string]$path, [string]$target) { $l = $shell.CreateShortcut($path); $l.TargetPath = $target; $l.Save() }
+foreach ($guard in @($dir, $oldDir, $startMenu, $desktop, $startMenu2, $desktop2)) { if (Test-Path $guard) { throw "leftover from an earlier run: $guard" } }
 foreach ($guard in @($reg, $oldReg)) { if (Test-Path $guard) { throw "leftover registry key $guard" } }
 
 "== 1. Tauri updater run over a Tauri-style install (/P /UPDATE /R /ARGS)"
@@ -98,9 +103,15 @@ Set-ItemProperty $oldReg UninstallString "`"$oldDir\uninstall.exe`""
 New-Item -Force $manu | Out-Null
 Set-ItemProperty $manu '(default)' $oldDir
 $lnk = $shell.CreateShortcut($startMenu); $lnk.TargetPath = "$oldDir\lampa.exe"; $lnk.Save()
+Remove-Item $taskbar -Recurse -Force -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force $taskbar | Out-Null
+New-Link "$taskbar\Lampa.lnk" "$oldDir\lampa.exe"
+New-Link "$taskbar\Other.lnk" "$env:WINDIR\notepad.exe"
 Remove-Item $log -ErrorAction SilentlyContinue
 
 $code = Run-Setup '/P /UPDATE /R /ARGS'
+Check "pinned taskbar icon follows the new exe ($(Target "$taskbar\Lampa.lnk"))" ((Target "$taskbar\Lampa.lnk") -eq "$dir\lampa-winui.exe")
+Check 'other pinned icons untouched' ((Target "$taskbar\Other.lnk") -eq "$env:WINDIR\notepad.exe")
 Check "installer exit code 0 ($code)" ($code -eq 0)
 $args1 = if (Test-Path $log) { (Get-Content $log) -join ' | ' } else { '' }
 Check "old uninstaller ran with /UPDATE /P _?=dir ($args1)" ($args1 -match [regex]::Escape("/UPDATE /P _?=$oldDir"))
@@ -176,6 +187,19 @@ Check 'installed files intact' (@(Get-ChildItem $dir -Recurse -File).Count -eq $
 
 Run-Uninstall
 Check 'removed again, desktop shortcut too' (-not (Test-Path $dir) -and -not (Test-Path $desktop) -and -not (Test-Path $reg))
+
+"== 6. Another program already owns the shortcut name"
+Set-Content $foreignExe 'foreign'
+New-Link $desktop $foreignExe
+New-Link $startMenu $foreignExe
+$code = Run-Setup '/S'
+Check "installer exit code 0 ($code)" ($code -eq 0)
+Check 'foreign shortcuts kept' (((Target $desktop) -eq $foreignExe) -and ((Target $startMenu) -eq $foreignExe))
+Check 'own shortcuts got another name' (((Target $desktop2) -eq "$dir\lampa-winui.exe") -and ((Target $startMenu2) -eq "$dir\lampa-winui.exe"))
+Run-Uninstall
+Check 'foreign shortcuts kept after uninstall' (((Target $desktop) -eq $foreignExe) -and ((Target $startMenu) -eq $foreignExe))
+Check 'own shortcuts removed' (-not ((Test-Path $desktop2) -or (Test-Path $startMenu2)))
+Remove-Item $desktop, $startMenu, $foreignExe, $taskbar -Recurse -ErrorAction SilentlyContinue
 
 Stop-TestApp
 Remove-Item $data, $env:LAMPA_CONFIG_DIR -Recurse -Force -ErrorAction SilentlyContinue

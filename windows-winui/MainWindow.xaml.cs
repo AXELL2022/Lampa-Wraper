@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.Web.WebView2.Core;
 using Windows.Graphics;
@@ -30,7 +31,10 @@ public sealed partial class MainWindow : Window
         "DirectCompositionScalableVideoProcessing,DirectCompositionUseNV12DecodeSwapChain," +
         "UseD3D11VideoProcessor,D3D11VideoDecoder,HardwareAcceleratedVideoDecode,AllowDcompOverlaysInBackbuffer " +
         "--disable-features=msEdgeVideoSuperResolution,msWebOOUI,msPdfOOUI,msSmartScreenProtection " +
-        "--enable-nv12-dxgi-video --ignore-gpu-blocklist --enable-gpu-rasterization --force-high-performance-gpu";
+        "--enable-nv12-dxgi-video --ignore-gpu-blocklist --enable-gpu-rasterization --force-high-performance-gpu " +
+        "--autoplay-policy=no-user-gesture-required";
+
+    private const string WebView2Url = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
 
     private readonly IntPtr _hwnd;
     private readonly LampaCore _core = new();
@@ -103,8 +107,40 @@ public sealed partial class MainWindow : Window
 
     // ---- WebView2 ----------------------------------------------------------------------------
 
+    /// <summary>На Windows 10 без обновлений или в урезанной сборке WebView2 может не быть.</summary>
+    private static bool IsWebView2Installed()
+    {
+        try
+        {
+            return !string.IsNullOrEmpty(CoreWebView2Environment.GetAvailableBrowserVersionString());
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    private void ShowWebView2Missing()
+    {
+        ErrorText.Text = "";
+        ErrorText.Inlines.Add(new Run
+        {
+            Text = "Для Lampa нужен Microsoft Edge WebView2 Runtime, а на этом компьютере его нет.\n\n",
+        });
+        var link = new Hyperlink { NavigateUri = new Uri(WebView2Url) };
+        link.Inlines.Add(new Run { Text = "Скачать с сайта Microsoft" });
+        ErrorText.Inlines.Add(link);
+        ErrorText.Inlines.Add(new Run { Text = "\n\nУстановите его и запустите Lampa снова." });
+        ErrorText.Visibility = Visibility.Visible;
+    }
+
     private async Task StartPageAsync()
     {
+        if (!IsWebView2Installed())
+        {
+            ShowWebView2Missing();
+            return;
+        }
         try
         {
             await InitWebViewAsync();
@@ -137,6 +173,11 @@ public sealed partial class MainWindow : Window
 
         var page = _controller.CoreWebView2;
         page.Settings.IsStatusBarEnabled = false;
+        page.Settings.IsZoomControlEnabled = false;
+        page.Settings.IsPinchZoomEnabled = false;
+#if !DEBUG
+        page.Settings.AreDevToolsEnabled = false;
+#endif
         page.SetVirtualHostNameToFolderMapping(
             PageHost, Path.Combine(AppContext.BaseDirectory, "web"), CoreWebView2HostResourceAccessKind.DenyCors);
         page.NavigationStarting += OnNavigationStarting;
@@ -256,7 +297,8 @@ public sealed partial class MainWindow : Window
 
     private void PostToPage(JsonObject message)
     {
-        if (Page is { } page && IsAppUrl(page.Source))
+        // Ответ ядра мог встать в очередь до закрытия окна.
+        if (!_closed && Page is { } page && IsAppUrl(page.Source))
         {
             page.PostWebMessageAsJson(message.ToJsonString());
         }
@@ -426,6 +468,7 @@ public sealed partial class MainWindow : Window
         _tray.Dispose();
         _hostFixTimer?.Stop();
         _controller?.Close();
+        _controller = null;
         _core.Shutdown();
         Application.Current.Exit();
     }

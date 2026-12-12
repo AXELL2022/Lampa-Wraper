@@ -36,9 +36,11 @@ RequestExecutionLevel user
   !define OLD_KEY "Lampa"
   ; UpgradeCode пакета MSI версии 1.0.x.
   !define OLD_MSI "{9fed130b-07ce-5791-9ddf-aeb1eda5afd0}"
+  !define TASKBAR_DIR "$APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"
 !else
   !define SHORTCUT "${PRODUCT_KEY}"
   !define OLD_KEY "${PRODUCT_KEY}Old"
+  !define TASKBAR_DIR "$TEMP\lampa-installer-test\taskbar"
 !endif
 
 !define PRODUCT_NAME "Lampa"
@@ -74,6 +76,8 @@ VIAddVersionKey "LegalCopyright" "${PUBLISHER}"
 !include "MUI2.nsh"
 !include "FileFunc.nsh"
 !include "LogicLib.nsh"
+!include "${__FILEDIR__}\shortcuts.nsh"
+!include "${__FILEDIR__}\webview2.nsh"
 
 Var PassiveMode
 Var UpdateMode
@@ -196,6 +200,7 @@ Function RemoveTauriInstall
     ${GetParent} $2 $2
   ${EndIf}
   StrCpy $HadInstall 1
+  StrCpy $OldExe "$2\${OLD_EXE}"
   DetailPrint "Удаление прежней версии ${PRODUCT_NAME} ($2)"
   !insertmacro WaitForExit "$2\${OLD_EXE}"
   !insertmacro WaitForExit "$2\${TORR_EXE}"
@@ -239,6 +244,8 @@ FunctionEnd
 
 Section "Install"
   StrCpy $HadInstall 0
+  ; Обычное место версии Tauri: ярлык мог остаться, даже если самой программы уже нет.
+  StrCpy $OldExe "$LOCALAPPDATA\${OLD_KEY}\${OLD_EXE}"
   ${If} ${FileExists} "$INSTDIR\${MAIN_EXE}"
     StrCpy $HadInstall 1
   ${EndIf}
@@ -276,11 +283,17 @@ Section "Install"
   WriteRegDWORD HKCU "${UNINSTKEY}" "NoRepair" 1
 
   ; В меню «Пуск» ярлык нужен всегда, на рабочем столе — при первой установке или если он был.
-  CreateShortcut "$SMPROGRAMS\${SHORTCUT}.lnk" "$INSTDIR\${MAIN_EXE}"
+  !insertmacro FindLinkPlace "$SMPROGRAMS"
+  CreateShortcut "$LinkPath" "$INSTDIR\${MAIN_EXE}"
+  !insertmacro FindLinkPlace "$DESKTOP"
   ${If} $HadInstall = 0
-  ${OrIf} ${FileExists} "$DESKTOP\${SHORTCUT}.lnk"
-    CreateShortcut "$DESKTOP\${SHORTCUT}.lnk" "$INSTDIR\${MAIN_EXE}"
+  ${OrIf} $LinkOurs = 1
+    CreateShortcut "$LinkPath" "$INSTDIR\${MAIN_EXE}"
   ${EndIf}
+  !insertmacro RetargetPinned "${TASKBAR_DIR}"
+
+  Call EnsureWebView2
+  Pop $0
 SectionEnd
 
 Function .onInstSuccess
@@ -308,8 +321,8 @@ Section "Uninstall"
     RMDir "$INSTDIR"
   ${EndIf}
   ${If} $UpdateMode <> 1
-    Delete "$SMPROGRAMS\${SHORTCUT}.lnk"
-    Delete "$DESKTOP\${SHORTCUT}.lnk"
+    !insertmacro RemoveLinks "$SMPROGRAMS"
+    !insertmacro RemoveLinks "$DESKTOP"
   ${EndIf}
   DeleteRegKey HKCU "${UNINSTKEY}"
   ${If} $PassiveMode = 1

@@ -10,7 +10,7 @@ TorrServer, внешними плеерами, треем и обновлени�
 | Arch, CachyOS x64 | GTK4 и WebKitGTK 6.0 | `lampa-gtk-<версия>-1-x86_64.pkg.tar.zst` там же, `sudo pacman -U <файл>` |
 
 Версии 1.0.x были на Tauri. Они обновляются до новой сами: установщик удаляет прежнюю программу, а
-настройки, история и плагины остаются.
+настройки, история и плагины остаются. Если в Windows нет WebView2, установщик скачивает его с сайта Microsoft.
 
 ## Как пользоваться
 
@@ -96,6 +96,7 @@ cd linux-gtk/arch && makepkg -fsi
 ```powershell
 cargo test --manifest-path lampa-core/Cargo.toml
 cargo test --manifest-path windows-winui/native/Cargo.toml
+powershell -NoProfile -ExecutionPolicy Bypass -File windows-winui/installer/test-webview2.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File windows-winui/installer/test-installer.ps1
 ```
 

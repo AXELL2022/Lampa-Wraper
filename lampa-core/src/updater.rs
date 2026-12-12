@@ -205,14 +205,20 @@ pub fn verify_bytes(
     check_signed_version(&signature, version)
 }
 
+/// Столько сервер может молчать посреди ответа, прежде чем загрузка считается оборванной.
+const STALL: std::time::Duration = std::time::Duration::from_secs(30);
+
 fn http_client(
     current: &str,
     timeout: Option<std::time::Duration>,
+    stall: std::time::Duration,
 ) -> Result<reqwest::Client, String> {
     // ring собирается без CMake и NASM; постквантовый обмен ключами для GitHub не нужен.
     #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let mut builder = reqwest::Client::builder().user_agent(format!("Lampa/{current}"));
+    let mut builder = reqwest::Client::builder()
+        .user_agent(format!("Lampa/{current}"))
+        .read_timeout(stall);
     if let Some(timeout) = timeout {
         builder = builder.timeout(timeout);
     }
@@ -221,7 +227,7 @@ fn http_client(
 
 /// Reads the manifest; `current` is the running shell's version.
 pub async fn check(current: &str) -> Result<Option<UpdateInfo>, String> {
-    let client = http_client(current, Some(std::time::Duration::from_secs(15)))?;
+    let client = http_client(current, Some(std::time::Duration::from_secs(15)), STALL)?;
     let bytes = client
         .get(MANIFEST_URL)
         .send()
@@ -253,7 +259,7 @@ pub async fn download(
         }
         Some(asset) => asset,
     };
-    let client = http_client(current, None)?;
+    let client = http_client(current, None, STALL)?;
     fetch_verified(
         &client,
         asset,
@@ -631,7 +637,7 @@ mod tests {
                 url,
                 signature: SIGNATURE.into(),
             };
-            let client = http_client("0.0.0", None).unwrap();
+            let client = http_client("0.0.0", None, STALL).unwrap();
             let mut seen = Vec::new();
             let cancel = AtomicBool::new(cancel);
             let result = fetch_verified(
@@ -709,6 +715,41 @@ mod tests {
                 true,
             ));
             assert_eq!(result.unwrap_err(), "Загрузка отменена");
+            assert!(files(dir.path()).is_empty());
+        }
+
+        #[test]
+        fn a_stalled_download_fails_instead_of_hanging() {
+            let dir = tempfile::tempdir().unwrap();
+            let result = run(async {
+                let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+                let url = format!("http://{}/setup.exe", listener.local_addr().unwrap());
+                tokio::spawn(async move {
+                    let (mut socket, _) = listener.accept().await.unwrap();
+                    let head = "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nчасть";
+                    let _ = socket.write_all(head.as_bytes()).await;
+                    std::future::pending::<()>().await;
+                });
+                let asset = Asset {
+                    url,
+                    signature: SIGNATURE.into(),
+                };
+                let stall = std::time::Duration::from_millis(200);
+                let client = http_client("0.0.0", None, stall).unwrap();
+                let cancel = AtomicBool::new(false);
+                let download = fetch_verified(
+                    &client,
+                    &asset,
+                    "1.0.0",
+                    TEST_PUBKEY,
+                    dir.path(),
+                    1024,
+                    |_, _| {},
+                    &cancel,
+                );
+                tokio::time::timeout(std::time::Duration::from_secs(5), download).await
+            });
+            assert!(result.expect("загрузка зависла").is_err());
             assert!(files(dir.path()).is_empty());
         }
 

@@ -24,13 +24,16 @@ const shells = {
   gtk() {
     const lampa = {
       postMessage(text) {
-        const { error, value } = answer(JSON.parse(text).cmd);
+        const message = JSON.parse(text);
+        assert.equal(message.token, 'секрет');
+        const { error, value } = answer(message.cmd);
         // WebKitGTK оборачивает текст ошибки в Error
         return error ? Promise.reject(new Error(error)) : Promise.resolve(JSON.stringify(value));
       },
     };
     const window = { webkit: { messageHandlers: { lampa } } };
-    vm.runInNewContext(read('linux-gtk/scripts/bridge.js'), { window, Promise, Object, String, JSON });
+    const script = read('linux-gtk/scripts/bridge.js').replace('__LAMPA_TOKEN__', 'секрет');
+    vm.runInNewContext(script, { window, Promise, Object, String, JSON });
     return { window, emit: (event, data) => window.__lampaShellEvent(event, data) };
   },
 };
