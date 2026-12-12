@@ -3,6 +3,7 @@
 pub mod commands;
 pub mod page;
 pub mod player;
+pub mod static_server;
 pub mod torrserver;
 pub mod tray_settings;
 pub mod updater;

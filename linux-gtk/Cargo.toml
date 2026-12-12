@@ -1,0 +1,22 @@
+[package]
+name = "lampa-gtk"
+version = "1.1.0"
+description = "Оболочка Lampa для Linux: GTK4 и WebKitGTK 6.0"
+edition = "2021"
+publish = false
+
+# Отдельно от остальных пакетов: в Windows GTK не собирается.
+[workspace]
+
+[dependencies]
+lampa-core = { path = "../lampa-core" }
+gtk4 = { version = "0.11.5", features = ["v4_18"] }
+webkit6 = { version = "0.6.1", features = ["gtk_v4_18", "v2_42"] }
+libc = "0.2"
+serde_json = "1"
+async-channel = "2"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
