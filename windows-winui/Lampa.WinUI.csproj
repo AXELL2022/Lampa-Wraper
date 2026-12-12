@@ -1,0 +1,68 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <RootNamespace>Lampa.WinUI</RootNamespace>
+    <AssemblyName>lampa-winui</AssemblyName>
+    <Version>1.1.0</Version>
+    <Product>Lampa</Product>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\src-tauri\icons\icon.ico</ApplicationIcon>
+    <Platforms>x64</Platforms>
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <Platform Condition="'$(Platform)' == '' Or '$(Platform)' == 'AnyCPU'">x64</Platform>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-$(Platform.ToLower())</RuntimeIdentifier>
+    <UseWinUI>true</UseWinUI>
+    <Nullable>enable</Nullable>
+    <!-- Program.cs owns Main: single instance via AppInstance before XAML starts. -->
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+    <!-- Unpackaged exe: no MSIX, Windows App SDK runtime is copied next to the exe. -->
+    <WindowsPackageType>None</WindowsPackageType>
+    <!-- Without it `dotnet publish` drops resources.pri and the compiled XAML (.xbf). -->
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <SelfContained>true</SelfContained>
+  </PropertyGroup>
+
+  <!-- Rust core (windows-winui/native, lampa_ffi.dll) built by cargo for the same platform. -->
+  <PropertyGroup>
+    <CargoTarget>x86_64-pc-windows-msvc</CargoTarget>
+    <CargoProfile Condition="'$(Configuration)' == 'Release'">release</CargoProfile>
+    <CargoProfile Condition="'$(CargoProfile)' == ''">debug</CargoProfile>
+    <CargoFlags Condition="'$(Configuration)' == 'Release'">--release</CargoFlags>
+    <NativeDir>$(MSBuildThisFileDirectory)native\</NativeDir>
+    <NativeDll>$(NativeDir)target\$(CargoTarget)\$(CargoProfile)\lampa_ffi.dll</NativeDll>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <LampaWebDir Condition="'$(LampaWebDir)' == ''">$(MSBuildThisFileDirectory)..\lampa-source\build\web\</LampaWebDir>
+    <TorrServerExe Condition="'$(TorrServerExe)' == ''">$(MSBuildThisFileDirectory)..\binaries\TorrServer-windows-amd64.exe</TorrServerExe>
+  </PropertyGroup>
+
+  <Target Name="CheckLampaFiles" BeforeTargets="BeforeBuild">
+    <Error Condition="!Exists('$(LampaWebDir)index.html')" Text="Нет собранной Lampa в $(LampaWebDir). Выполните npm run build:lampa." />
+    <Error Condition="!Exists('$(TorrServerExe)')" Text="Нет $(TorrServerExe). Выполните npm run build:lampa." />
+  </Target>
+
+  <Target Name="BuildLampaCore" BeforeTargets="BeforeBuild" Condition="'$(SkipCargo)' != 'true'">
+    <Exec Command="cargo build --locked $(CargoFlags) --target $(CargoTarget) --manifest-path &quot;$(NativeDir)Cargo.toml&quot;" />
+  </Target>
+
+  <ItemGroup>
+    <None Include="$(NativeDll)" Link="lampa_ffi.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <Content Include="..\src-tauri\icons\icon.ico" Link="Assets\icon.ico" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Мост страницы: ядро вставляет его перед page/lampa-shell.js. -->
+    <EmbeddedResource Include="scripts\bridge.js" LogicalName="bridge.js" />
+    <!-- Собранная Lampa (npm run build:lampa) и TorrServer (scripts/fetch-torrserver.mjs). -->
+    <None Include="$(LampaWebDir)**" Link="web\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <None Include="$(TorrServerExe)" Link="TorrServer.exe" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.6.5" />
+    <!-- Новее SDK из Windows App SDK (1.0.3719.77): с тем Anivox падал при быстрых переходах. -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.2957" />
+  </ItemGroup>
+</Project>
