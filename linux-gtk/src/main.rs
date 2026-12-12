@@ -2,6 +2,8 @@
 //! обновления живут в `lampa-core`, общем с оболочкой Windows.
 
 mod bridge;
+mod tray;
+mod updater;
 mod vblank;
 
 use gtk4::prelude::*;
@@ -181,7 +183,19 @@ fn build_window(app: &gtk4::Application) -> Arc<TorrServer> {
     }
     let header = gtk4::HeaderBar::new();
     window.set_titlebar(Some(&header));
-    track_size(&window, state, config.join("window.json"));
+    let save_size = track_size(&window, state, config.join("window.json"));
+    setup_tray(app, &window, config.join("tray.json"), save_size);
+    updater::remove_old_packages();
+    if !cfg!(debug_assertions) {
+        glib::timeout_add_local_once(
+            Duration::from_secs(3),
+            glib::clone!(
+                #[weak]
+                window,
+                move || updater::check(&window, false)
+            ),
+        );
+    }
 
     // Окно на весь экран разворачивает сам WebKit, от оболочки нужно убрать заголовок.
     webview.connect_enter_fullscreen(glib::clone!(
@@ -210,6 +224,87 @@ fn build_window(app: &gtk4::Application) -> Arc<TorrServer> {
     window.present();
     webview.grab_focus();
     torr
+}
+
+/// Пока значок в трее виден и настройка включена, крестик прячет окно; программу закрывает
+/// «Выход» в меню значка.
+fn setup_tray(
+    app: &gtk4::Application,
+    window: &gtk4::ApplicationWindow,
+    file: PathBuf,
+    save_size: Rc<dyn Fn()>,
+) {
+    let minimize = Rc::new(Cell::new(tray::load_preference(&file)));
+    let online = Rc::new(Cell::new(false));
+    let handle: Rc<RefCell<Option<tray::TrayHandle>>> = Rc::default();
+
+    window.connect_close_request(glib::clone!(
+        #[strong]
+        minimize,
+        #[strong]
+        online,
+        move |window| {
+            if online.get() && minimize.get() {
+                window.set_visible(false);
+                glib::Propagation::Stop
+            } else {
+                glib::Propagation::Proceed
+            }
+        }
+    ));
+
+    tray::start(
+        minimize.get(),
+        glib::clone!(
+            #[strong]
+            handle,
+            #[strong]
+            online,
+            move |result| match result {
+                Ok(tray) => {
+                    online.set(true);
+                    *handle.borrow_mut() = Some(tray);
+                }
+                Err(err) => eprintln!("Значок в трее недоступен: {err}"),
+            }
+        ),
+        glib::clone!(
+            #[weak]
+            app,
+            #[weak]
+            window,
+            move |event| match event {
+                tray::TrayEvent::Toggle if window.is_visible() => {
+                    save_size();
+                    window.set_visible(false);
+                }
+                tray::TrayEvent::Toggle | tray::TrayEvent::Show => window.present(),
+                tray::TrayEvent::ToggleMinimize => {
+                    let enabled = !minimize.get();
+                    match lampa_core::tray_settings::save(&file, enabled) {
+                        Ok(()) => minimize.set(enabled),
+                        Err(err) => eprintln!("Не удалось сохранить настройку трея: {err}"),
+                    }
+                    let current = minimize.get();
+                    if let Some(tray) = handle.borrow().as_ref() {
+                        tray.update(|tray| tray.minimize_to_tray = current);
+                    }
+                }
+                tray::TrayEvent::CheckUpdates => updater::check(&window, true),
+                tray::TrayEvent::Quit => {
+                    save_size();
+                    app.quit();
+                }
+                tray::TrayEvent::Online(available) => {
+                    online.set(available);
+                    // Трей пропал: спрятанное окно иначе было бы не вернуть.
+                    if !available && !window.is_visible() {
+                        window.present();
+                    }
+                }
+            }
+        ),
+    );
 }
 
 fn open_in_browser(url: &str) {
@@ -253,8 +348,8 @@ fn keep_app_page(webview: &WebView) {
 }
 
 /// Запоминает размер окна через 600 мс после последнего изменения и при закрытии. Место окна
-/// Wayland программам не сообщает.
-fn track_size(window: &gtk4::ApplicationWindow, state: WindowState, file: PathBuf) {
+/// Wayland программам не сообщает. Возвращает функцию, которая сохраняет размер сразу.
+fn track_size(window: &gtk4::ApplicationWindow, state: WindowState, file: PathBuf) -> Rc<dyn Fn()> {
     let state = Rc::new(RefCell::new(state));
     let generation = Rc::new(Cell::new(0_u64));
     let save: Rc<dyn Fn()> = Rc::new(glib::clone!(
@@ -301,8 +396,13 @@ fn track_size(window: &gtk4::ApplicationWindow, state: WindowState, file: PathBu
     window.connect_default_width_notify(observe.clone());
     window.connect_default_height_notify(observe.clone());
     window.connect_maximized_notify(observe);
-    window.connect_close_request(move |_| {
-        save();
-        glib::Propagation::Proceed
-    });
+    window.connect_close_request(glib::clone!(
+        #[strong]
+        save,
+        move |_| {
+            save();
+            glib::Propagation::Proceed
+        }
+    ));
+    save
 }
