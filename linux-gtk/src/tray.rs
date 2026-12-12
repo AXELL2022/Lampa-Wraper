@@ -121,9 +121,9 @@ pub fn spawn(tray: LampaTray) -> Result<TrayHandle, String> {
 }
 
 const ICONS: [&[u8]; 3] = [
-    include_bytes!("../../src-tauri/icons/32x32.png"),
-    include_bytes!("../../src-tauri/icons/128x128.png"),
-    include_bytes!("../../src-tauri/icons/128x128@2x.png"),
+    include_bytes!("../../assets/icons/32x32.png"),
+    include_bytes!("../../assets/icons/128x128.png"),
+    include_bytes!("../../assets/icons/128x128@2x.png"),
 ];
 
 fn load_icons() -> Vec<Icon> {

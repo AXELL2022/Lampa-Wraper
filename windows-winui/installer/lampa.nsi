@@ -53,7 +53,7 @@ RequestExecutionLevel user
 ; Здесь установщик Tauri запоминает папку (Software\<издатель>\<программа>).
 !define OLD_MANUKEY "Software\${PUBLISHER}"
 !define OLD_MANUPRODUCTKEY "${OLD_MANUKEY}\${OLD_KEY}"
-!define ICON "${__FILEDIR__}\..\..\src-tauri\icons\icon.ico"
+!define ICON "${__FILEDIR__}\..\..\assets\icons\icon.ico"
 
 Name "${PRODUCT_NAME}"
 OutFile "${OUTFILE}"

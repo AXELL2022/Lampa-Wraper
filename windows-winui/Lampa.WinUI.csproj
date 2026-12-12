@@ -8,7 +8,7 @@
     <Version>1.1.0</Version>
     <Product>Lampa</Product>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <ApplicationIcon>..\src-tauri\icons\icon.ico</ApplicationIcon>
+    <ApplicationIcon>..\assets\icons\icon.ico</ApplicationIcon>
     <Platforms>x64</Platforms>
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
     <Platform Condition="'$(Platform)' == '' Or '$(Platform)' == 'AnyCPU'">x64</Platform>
@@ -51,7 +51,7 @@
 
   <ItemGroup>
     <None Include="$(NativeDll)" Link="lampa_ffi.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
-    <Content Include="..\src-tauri\icons\icon.ico" Link="Assets\icon.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\assets\icons\icon.ico" Link="Assets\icon.ico" CopyToOutputDirectory="PreserveNewest" />
     <!-- Мост страницы: ядро вставляет его перед page/lampa-shell.js. -->
     <EmbeddedResource Include="scripts\bridge.js" LogicalName="bridge.js" />
     <!-- Собранная Lampa (npm run build:lampa) и TorrServer (scripts/fetch-torrserver.mjs). -->

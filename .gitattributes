@@ -1,0 +1,3 @@
+# makepkg и pacman требуют LF даже в рабочей копии из Windows: пакет собирается в WSL.
+linux-gtk/arch/PKGBUILD text eol=lf
+linux-gtk/data/* text eol=lf

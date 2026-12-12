@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Lampa
+Comment=Каталог фильмов и сериалов
+Exec=lampa-gtk
+Icon=com.lampa.desktop
+Terminal=false
+Type=Application
+Categories=AudioVideo;Player;Network;
+StartupWMClass=com.lampa.desktop

@@ -1,0 +1,110 @@
+# Оболочка Lampa для Linux (GTK4 и WebKitGTK 6.0).
+#
+# Собирается из этой рабочей копии: `makepkg -f` в папке linux-gtk/arch. Перед этим нужны
+# lampa-source/build/web и binaries/TorrServer-linux-amd64:
+#   node scripts/fetch-torrserver.mjs --target linux && node scripts/build-lampa.mjs
+pkgname=lampa-gtk
+pkgver=1.1.0
+pkgrel=1
+pkgdesc="Lampa: каталог фильмов и сериалов с TorrServer (GTK4 и WebKitGTK)"
+arch=('x86_64')
+url="https://github.com/AXELL2022/Lampa-Wraper"
+license=('unknown')
+# Плагины GStreamer нужны встроенному плееру: контейнеры, H.264, HEVC и AAC.
+depends=('gtk4' 'webkitgtk-6.0' 'gst-plugins-good' 'gst-plugins-bad' 'gst-libav' 'xdg-utils')
+makedepends=('cargo' 'pkgconf')
+optdepends=(
+    'mpv: внешний плеер'
+    'polkit: установка обновлений из программы (pkexec)'
+)
+# !lto: ring и другой код на C не собираются с -flto из makepkg.
+# !strip: готовый TorrServer остаётся таким, каким его выпустили; свою программу чистит cargo.
+options=('!debug' '!lto' '!strip')
+
+# Пакет ставят на другие компьютеры, а makepkg.conf в CachyOS (машина выпуска) включает
+# -march=native: такая программа падает с SIGILL на процессорах без тех же команд. Собираем
+# под обычный x86-64, и Rust, и код на C из библиотек.
+_portable_flags() {
+    local f flags=()
+    for f in ${RUSTFLAGS}; do
+        case "$f" in
+            target-cpu=*|-Ctarget-cpu=*|target-feature=*|-Ctarget-feature=*) ;;
+            *) flags+=("$f") ;;
+        esac
+    done
+    # От «-C target-cpu=native» остаётся одинокий «-C».
+    local out=() i
+    for ((i = 0; i < ${#flags[@]}; i++)); do
+        if [[ "${flags[i]}" == "-C" && ( $((i + 1)) -ge ${#flags[@]} || "${flags[i+1]}" == -* ) ]]; then
+            continue
+        fi
+        out+=("${flags[i]}")
+    done
+    export RUSTFLAGS="${out[*]} -C target-cpu=x86-64 --remap-path-prefix=${srcdir}=/usr/src/lampa-gtk"
+    CFLAGS="$(sed -E 's/-march=[^ ]+/-march=x86-64/g; s/-mtune=[^ ]+/-mtune=generic/g' <<<"${CFLAGS}")"
+    CXXFLAGS="$(sed -E 's/-march=[^ ]+/-march=x86-64/g; s/-mtune=[^ ]+/-mtune=generic/g' <<<"${CXXFLAGS}")"
+    export CFLAGS CXXFLAGS
+}
+
+_root() {
+    echo "${startdir}/../.."
+}
+
+# Сборка идёт из копии в $srcdir: папку arch/pkg makepkg на время build() закрывает от
+# чтения, и cargo падает, просматривая папку проекта.
+prepare() {
+    local root tree file
+    root="$(_root)"
+    for file in lampa-source/build/web/index.html binaries/TorrServer-linux-amd64; do
+        if [[ ! -f "${root}/${file}" ]]; then
+            echo "Нет ${file}: см. начало PKGBUILD" >&2
+            return 1
+        fi
+    done
+    tree="${srcdir}/tree"
+    rm -rf "${tree}"
+    mkdir -p "${tree}/linux-gtk" "${tree}/lampa-core" "${tree}/assets"
+    cp -r "${root}/linux-gtk/"{Cargo.toml,Cargo.lock,build.rs,src,scripts} "${tree}/linux-gtk/"
+    cp -r "${root}/lampa-core/"{Cargo.toml,Cargo.lock,src} "${tree}/lampa-core/"
+    cp -r "${root}/assets/icons" "${tree}/assets/"
+    cp -r "${root}/page" "${tree}/"
+}
+
+_cargo() {
+    export CARGO_TARGET_DIR="${srcdir}/target"
+    export RUSTUP_TOOLCHAIN=stable
+    _portable_flags
+    cargo "$@" --release --locked
+}
+
+build() {
+    cd "${srcdir}/tree/linux-gtk"
+    _cargo build
+}
+
+check() {
+    cd "${srcdir}/tree/linux-gtk"
+    _cargo test
+}
+
+package() {
+    local root lib icons web file
+    root="$(_root)"
+    lib="${pkgdir}/usr/lib/lampa-gtk"
+    icons="${pkgdir}/usr/share/icons/hicolor"
+
+    install -Dm755 "${srcdir}/target/release/lampa-gtk" "${pkgdir}/usr/bin/lampa-gtk"
+    install -Dm755 "${root}/binaries/TorrServer-linux-amd64" "${lib}/TorrServer"
+    web="${root}/lampa-source/build/web"
+    while IFS= read -r -d '' file; do
+        install -Dm644 "${web}/${file}" "${lib}/web/${file}"
+    done < <(cd "${web}" && find . -type f -printf '%P\0')
+
+    # Имя файла совпадает с идентификатором программы: по нему рабочий стол узнаёт окно.
+    install -Dm644 "${root}/linux-gtk/data/com.lampa.desktop.desktop" \
+        "${pkgdir}/usr/share/applications/com.lampa.desktop.desktop"
+    install -Dm644 "${root}/assets/icons/32x32.png" "${icons}/32x32/apps/com.lampa.desktop.png"
+    install -Dm644 "${root}/assets/icons/128x128.png" "${icons}/128x128/apps/com.lampa.desktop.png"
+    install -Dm644 "${root}/assets/icons/128x128@2x.png" "${icons}/256x256/apps/com.lampa.desktop.png"
+    install -Dm644 "${root}/assets/icons/icon.png" "${icons}/512x512/apps/com.lampa.desktop.png"
+}
