@@ -227,7 +227,7 @@ pub async fn check(current: &str) -> Result<Option<UpdateInfo>, String> {
         .send()
         .await
         .and_then(|response| response.error_for_status())
-        .map_err(|err| format!("Не удалось проверить обновления: {err}"))?
+        .map_err(|err| format!("Нет связи с сервером обновлений: {err}"))?
         .bytes()
         .await
         .map_err(|err| err.to_string())?;
@@ -328,7 +328,7 @@ async fn fetch_verified(
         .send()
         .await
         .and_then(|response| response.error_for_status())
-        .map_err(|err| format!("Не удалось скачать обновление: {err}"))?;
+        .map_err(|err| format!("Нет связи с сервером обновлений: {err}"))?;
     let total = response.content_length();
     if total.is_some_and(|total| total > limit) {
         return Err("Файл обновления слишком большой".into());

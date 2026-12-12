@@ -82,6 +82,8 @@ pub extern "C" fn lampa_create(
         let config_dir = PathBuf::from(read_str(config_dir)?);
         let data_dir = PathBuf::from(read_str(data_dir)?);
         let bridge = read_str(web_bridge)?.to_owned();
+        // Установщик прошлого обновления больше не нужен.
+        updater::clear_downloads(&data_dir.join("updates"));
         let user = user as usize;
         let players = Players::new(Arc::new(move |id, code| {
             let event = json!({ "type": "process-exit", "id": id, "code": code });
@@ -270,14 +272,6 @@ pub extern "C" fn lampa_update_download(
     })
 }
 
-/// Останавливает [`lampa_update_download`]; та вернёт ошибку «Загрузка отменена».
-#[no_mangle]
-pub extern "C" fn lampa_update_cancel(lampa: *const Lampa) {
-    if let Ok(lampa) = handle(lampa) {
-        lampa.update_cancel.store(true, Ordering::Relaxed);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -381,5 +375,15 @@ mod tests {
         let script: String = serde_json::from_str(&text).unwrap();
         assert!(script.contains("\"http://tauri.localhost\""));
         assert!(script.contains("/*мост*/"));
+    }
+
+    #[test]
+    fn old_installers_are_removed_at_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = dir.path().join("данные/updates/Lampa_1.0.3_x64-setup.exe");
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        std::fs::write(&old, b"old").unwrap();
+        create(dir.path());
+        assert!(!old.exists());
     }
 }

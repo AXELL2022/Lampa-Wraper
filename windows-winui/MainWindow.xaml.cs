@@ -39,6 +39,8 @@ public sealed partial class MainWindow : Window
     private CoreWebView2Controller? _controller;
     private DispatcherQueueTimer? _hostFixTimer;
     private bool _fullScreen;
+    /// <summary>Окно закрыто: ответы фоновых задач больше не показываются.</summary>
+    private bool _closed;
     /// <summary>Размер окна до полного экрана: страница занимает его раньше, чем окно вернётся.</summary>
     private SizeInt32 _windowedClient;
     private bool _windowedMaximized;
@@ -70,6 +72,9 @@ public sealed partial class MainWindow : Window
         _stateTimer.IsRepeating = false;
         _stateTimer.Tick += (_, _) => FlushState();
 
+        InitTray(iconPath);
+        InitUpdates();
+
         _core.CoreEvent += value => DispatcherQueue.TryEnqueue(() => ForwardEvent(value));
         _core.StartTorrServer();
 
@@ -83,6 +88,7 @@ public sealed partial class MainWindow : Window
                 _controller?.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
             }
         };
+        AppWindow.Closing += OnClosing;
         Closed += (_, _) => Shutdown();
 
         _ = StartPageAsync();
@@ -406,9 +412,18 @@ public sealed partial class MainWindow : Window
         WinActivate.BringToFront(_hwnd);
     }
 
+    /// <summary>«Выход»: закрывает программу, даже если крестик прячет окно в трей.</summary>
+    private void ExitApp()
+    {
+        _exiting = true;
+        Close();
+    }
+
     private void Shutdown()
     {
+        _closed = true;
         FlushState();
+        _tray.Dispose();
         _hostFixTimer?.Stop();
         _controller?.Close();
         _core.Shutdown();
