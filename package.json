@@ -9,7 +9,8 @@
     "build": "node scripts/tauri-build.mjs",
     "tauri": "tauri",
     "version": "node scripts/set-version.mjs",
-    "fetch:torrserver": "node scripts/fetch-torrserver.mjs --force"
+    "fetch:torrserver": "node scripts/fetch-torrserver.mjs --force",
+    "test": "node --test tests/*.test.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"
