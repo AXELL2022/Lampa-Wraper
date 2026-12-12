@@ -2,3 +2,6 @@
 
 pub mod player;
 pub mod torrserver;
+pub mod tray_settings;
+pub mod updater;
+pub mod window_state;
