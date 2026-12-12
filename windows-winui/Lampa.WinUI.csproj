@@ -60,7 +60,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.6.5" />
+    <!-- Только WinUI: общий пакет Microsoft.WindowsAppSDK добавляет библиотеки ИИ, поиска и виджетов. -->
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.6.5" />
     <!-- Новее SDK из Windows App SDK (1.0.3719.77): с тем Anivox падал при быстрых переходах. -->
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.2957" />
