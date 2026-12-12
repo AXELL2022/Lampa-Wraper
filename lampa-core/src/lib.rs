@@ -3,6 +3,7 @@
 pub mod commands;
 pub mod page;
 pub mod player;
+#[cfg(target_os = "linux")]
 pub mod static_server;
 pub mod torrserver;
 pub mod tray_settings;

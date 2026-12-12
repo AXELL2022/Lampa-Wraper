@@ -5,7 +5,7 @@ description = "Общее ядро оболочек Lampa: плееры, TorrSer
 edition = "2021"
 publish = false
 
-# Отдельный пакет: src-tauri и оболочки собираются сами по себе.
+# Отдельный пакет: оболочки собираются сами по себе.
 [workspace]
 
 [dependencies]

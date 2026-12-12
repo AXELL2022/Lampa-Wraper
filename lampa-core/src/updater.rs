@@ -18,7 +18,7 @@ pub const RELEASE_PAGE: &str = "https://github.com/AXELL2022/Lampa-Wraper/releas
 const DOWNLOAD_PREFIX: &str = "/AXELL2022/Lampa-Wraper/releases/download/";
 
 /// Public half of the release signing key, identical to `plugins.updater.pubkey`
-/// in `src-tauri/tauri.conf.json` (checked by `tests/updater_key.test.mjs`).
+/// published with versions 1.0.x (checked by `tests/updater_key.test.mjs`).
 pub const UPDATE_PUBKEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEEwMjZEQkYzQUVFQzgwRjAKUldUd2dPeXU4OXNtb0MrYjVUMzM3SHZLQnFicTNITU9PeWsyWFhuWEdPY282cDk3SE5rYlNGRWQK";
 
 /// Upper bound for a downloaded installer or package.

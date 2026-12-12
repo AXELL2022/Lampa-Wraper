@@ -1,94 +1,121 @@
-# Lampa Desktop (Tauri)
+# Lampa Desktop
 
-Обёртка [yumata/lampa-source](https://github.com/yumata/lampa-source) в десктоп-приложение на Tauri 2.
-Сайт собирается локально и раздаётся из самого приложения (`http://tauri.localhost`), без внешнего хостинга.
+[Lampa](https://github.com/yumata/lampa-source) как обычная программа для Windows и Linux: со встроенным
+TorrServer, внешними плеерами, треем и обновлением из самой программы. Сайт собирается локально и
+открывается из самой программы, без внешнего хостинга.
 
-## Требования
-Node.js, Rust (stable), WebView2 (есть в Windows 10/11).
+| Система | Окно | Где скачать |
+| --- | --- | --- |
+| Windows 10/11 x64 | WinUI 3 и WebView2 | `Lampa_<версия>_x64-setup.exe` в [релизах](https://github.com/AXELL2022/Lampa-Wraper/releases/latest) |
+| Arch, CachyOS x64 | GTK4 и WebKitGTK 6.0 | `lampa-gtk-<версия>-1-x86_64.pkg.tar.zst` там же, `sudo pacman -U <файл>` |
 
-## Команды
+Версии 1.0.x были на Tauri. Они обновляются до новой сами: установщик удаляет прежнюю программу, а
+настройки, история и плагины остаются.
+
+## Как пользоваться
+
+- **F11**: полноэкранный режим.
+- **Трей**: левый клик прячет или показывает окно. В меню «Открыть», «Сворачивать в трей», «Проверить
+  обновления» и «Выход». Пока галочка «Сворачивать в трей» включена, крестик прячет окно. В Linux для
+  значка нужна поддержка трея (StatusNotifierItem) на рабочем столе; без неё крестик закрывает программу.
+- **Обновления**: при запуске программа проверяет последний релиз и спрашивает «Обновить?». Файл
+  принимается только с верной подписью. В Linux пакет ставит `pkexec pacman -U`, пароль спрашивает система.
+
+### Внешний плеер
+
+Настройки → Плеер → «Тип плеера» = **Внешний**, в поле «Путь к плееру» укажите программу, например
+`C:/Program Files/VideoLAN/VLC/vlc.exe` или `/usr/bin/mpv`. Плеер для торрентов и IPTV выбирается отдельно.
+
+- VLC, MPC-HC / MPC-BE / MPC-QT, KMPlayer: запуск с места, где остановились, и сохранение прогресса
+  после закрытия (через их HTTP-интерфейс).
+- mpv: то же самое через JSON IPC, включая плейлисты сериалов.
+- Любая другая программа: запускается с адресом видео в аргументе.
+
+### Встроенный TorrServer
+
+В программу входит [TorrServer](https://github.com/YouROK/TorrServer) ветки **MatriX**. Он запускается
+вместе с Lampa на `127.0.0.1:8090` и закрывается вместе с ней, в том числе при аварийном завершении.
+
+- Если адрес TorrServer в настройках Lampa пуст, подставляется `http://127.0.0.1:8090`. Свой адрес не трогается.
+- Точка на значке сервера в шапке: зелёная — работает, синяя — на порту 8090 отвечает уже запущенный
+  внешний TorrServer (тогда свой не запускается), жёлтая — запускается, красная — не работает.
+  По нажатию: версия, «Открыть веб-интерфейс», «Перезапустить» / «Запустить».
+- При первом запуске Windows может спросить разрешение брандмауэра для TorrServer.exe.
+
+### Где лежат данные
+
+| | Windows | Linux |
+| --- | --- | --- |
+| Настройки окна и трея, база TorrServer | `%APPDATA%\com.lampa.desktop` | `~/.config/com.lampa.desktop` |
+| Данные Lampa (настройки, история, плагины) | `%LOCALAPPDATA%\com.lampa.desktop` | `~/.local/share/com.lampa.desktop` |
+| Программа | `%LOCALAPPDATA%\Programs\LampaDesktop` | `/usr/bin/lampa-gtk`, `/usr/lib/lampa-gtk` |
+
+Удаление программы данные не трогает.
+
+## Устройство
+
+| Папка | Что там |
+| --- | --- |
+| `lampa-core/` | Общее ядро на Rust: плееры, TorrServer, настройки, обновления, команды страницы |
+| `page/lampa-shell.js` | Скрипт страницы: представляет программу как NW.js, рисует индикатор TorrServer, F11 |
+| `windows-winui/` | Окно для Windows (C#), `native/` — ядро как `lampa_ffi.dll`, `installer/` — установщик NSIS |
+| `linux-gtk/` | Окно для Linux (Rust), `arch/PKGBUILD` — пакет |
+| `scripts/` | Сборка Lampa, загрузка TorrServer, версия и манифест выпуска |
+
+Что нельзя менять, чтобы не потерять данные пользователей:
+
+- Адрес страницы: `http://tauri.localhost` в Windows (остался от Tauri) и `http://127.0.0.1:38090` в Linux.
+  К нему привязано хранилище браузера. Если порт 38090 занят, Lampa в Linux скажет об этом и не откроется.
+- Папка данных `com.lampa.desktop` и ключ подписи обновлений.
+
+Lampa всегда загружает `plugins/modification.js`, поэтому сборка кладёт туда заглушку. Свой код для этого
+хука можно положить в `modification.js` в корне проекта: он попадёт в сборку.
+
+## Сборка
+
 ```powershell
 npm install
-npm run build:lampa   # скачивает TorrServer (если нужно), клонирует и собирает lampa-source -> lampa-source/build/web
-npm run dev           # запуск в режиме разработки (сначала один раз build:lampa)
-npm run build         # пересобирает Lampa и делает установщики (NSIS + MSI)
-npm run fetch:torrserver   # перекачать TorrServer (последний MatriX) перед сборкой
+npm run build:lampa     # скачивает TorrServer, клонирует и собирает lampa-source
+npm run dev             # запуск в Windows
+npm run build:windows   # установщик в windows-winui/installer/out
+npm test                # тесты страницы и скриптов
 ```
 
-Результат: `src-tauri/target/release/lampa.exe`, установщики — в `src-tauri/target/release/bundle/`.
+Windows: Node.js 22+, Rust (stable), .NET SDK 10 и NSIS 3 для установщика. Свежая Lampa:
+`git -C lampa-source pull`, затем `npm run build:lampa`.
 
-## Автообновление приложения
-При запуске приложение проверяет последний релиз на GitHub
-(`https://github.com/AXELL2022/Lampa-Wraper/releases/latest/download/latest.json`).
-Если версия новее, спрашивает «Обновить?», скачивает установщик, проверяет его подпись
-(публичный ключ лежит в `tauri.conf.json`), ставит и перезапускается. Вручную проверить можно
-из трея: «Проверить обновления».
+Arch или CachyOS (Rust, `gtk4`, `webkitgtk-6.0`, `base-devel`, Node.js):
 
-### Один раз: ключ подписи
-Приватный ключ: `~/.tauri/lampa-updater.key`, пароль пустой. **Не коммитьте его и не теряйте:** без него
-нельзя выпустить обновление, которое примут уже установленные копии.
-Добавьте его в GitHub → Settings → Secrets and variables → Actions → секрет
-`TAURI_SIGNING_PRIVATE_KEY` (содержимое файла целиком). Локальный `npm run build` подхватит ключ сам.
+```bash
+node scripts/fetch-torrserver.mjs --target linux && node scripts/build-lampa.mjs
+cd linux-gtk/arch && makepkg -fsi
+```
 
-### Выпуск версии
+Остальные тесты:
+
 ```powershell
-npm run version -- 1.0.1
+cargo test --manifest-path lampa-core/Cargo.toml
+cargo test --manifest-path windows-winui/native/Cargo.toml
+powershell -NoProfile -ExecutionPolicy Bypass -File windows-winui/installer/test-installer.ps1
+```
+
+Чтобы при разработке не трогать свои данные, задайте `LAMPA_PROFILE_DIR` и `LAMPA_CONFIG_DIR`. В Linux
+без установки пакета ещё нужны `LAMPA_WEB_DIR` и `LAMPA_TORRSERVER`.
+
+## Выпуск версии
+
+Приватный ключ подписи: `~/.tauri/lampa-updater.key`, пароль пустой. **Не коммитьте его и не теряйте:** без
+него нельзя выпустить обновление, которое примут уже установленные копии. Содержимое файла лежит в секрете
+GitHub `TAURI_SIGNING_PRIVATE_KEY`.
+
+```powershell
+npm run version -- 1.1.1
+# добавьте раздел «## [1.1.1]» в CHANGELOG.md: его покажет окно обновления
 git add -A
-git commit -m "v1.0.1"
-git tag v1.0.1
-git push origin HEAD v1.0.1
-```
-Workflow `.github/workflows/release.yml` соберёт свежую Lampa и приложение, подпишет их и опубликует
-релиз с `latest.json`. Установленные копии предложат обновиться при следующем запуске.
-
-## Встроенный TorrServer
-В установщик входит [TorrServer](https://github.com/YouROK/TorrServer) ветки **MatriX**
-(`scripts/fetch-torrserver.mjs` берёт последний стабильный релиз MatriX; экспериментальная ветка Silo
-с Lampa не работает и пропускается; конкретную версию можно задать в `TORRSERVER_VERSION`).
-Файл лежит в `src-tauri/binaries/` (в git не попадает) и ставится рядом с `lampa.exe` как `TorrServer.exe`.
-
-- Запускается при старте приложения скрыто, без окна консоли, на `127.0.0.1:8090`.
-  База и лог: `%APPDATA%\com.lampa.desktop\torrserver`.
-- Если адрес TorrServer в настройках Lampa пуст, подставляется `http://127.0.0.1:8090`. Свой адрес не трогается.
-- В шапке есть иконка сервера с точкой: зелёная — работает, синяя — на порту 8090 отвечает уже
-  запущенный внешний TorrServer (тогда свой не запускается), жёлтая — запускается, красная — не работает.
-  По нажатию: версия, «Открыть веб-интерфейс», «Перезапустить» / «Запустить».
-- При выходе из приложения TorrServer закрывается. Процесс привязан к Job Object Windows, поэтому он
-  завершается и при обновлении или аварийном закрытии Lampa.
-- При первом запуске Windows может спросить разрешение брандмауэра для TorrServer.exe (входящие
-  подключения торрент-пиров). Веб-интерфейс доступен только с этого компьютера.
-
-## Обновление Lampa
-```powershell
-git -C lampa-source pull
-npm run build
+git commit -m "v1.1.1"
+git tag v1.1.1
+git push origin HEAD v1.1.1
 ```
 
-## Как устроено
-- `scripts/build-lampa.mjs` — upstream gulpfile умеет только watch + browser-sync, поэтому скрипт
-  генерирует временную копию gulpfile с одноразовой задачей `build_tauri` (rollup → sass → lang → public → build/web).
-  Исходники Lampa не меняются.
-- `src-tauri/tauri.conf.json` — `frontendDist` указывает на `lampa-source/build/web`, CSP выключен
-  (Lampa ходит на множество внешних API, CDN и в TorrServer по http).
-- F11 — полноэкранный режим.
-- Трей (`src-tauri/src/tray.rs`, по образцу Anivox-Wraper): левый клик скрывает или показывает окно,
-  в меню «Открыть», «Сворачивать в трей», «Проверить обновления» и «Выход». При включённой галочке крестик прячет окно в трей.
-  Настройка хранится в `%APPDATA%\com.lampa.desktop\tray.json`, по умолчанию включена.
-  Повторный запуск приложения показывает уже открытое окно (single-instance).
-- Lampa всегда загружает `plugins/modification.js`. Tauri на отсутствующий файл отдаёт `index.html`
-  (ошибка «Unexpected token '<'»), поэтому сборка кладёт туда заглушку. Свой код для этого хука
-  можно положить в `modification.js` в корне проекта: он попадёт в сборку.
-
-## Внешний плеер
-Настройки → Плеер → «Тип плеера» = **Внешний**, в поле «Путь к плееру» укажите exe, например
-`C:/Program Files/VideoLAN/VLC/vlc.exe`. Отдельно можно выбрать плеер для торрентов и IPTV.
-
-- VLC, MPC-HC / MPC-BE / MPC-QT, KMPlayer: запуск с позиции, где остановились, и сохранение прогресса
-  после закрытия (через их HTTP-интерфейс; запросы к нему идут через Rust, чтобы WebView не блокировал их по CORS).
-- mpv: то же самое через JSON IPC mpv (`--input-ipc-server=\\.\pipe\lampa-mpv`), включая плейлисты
-  сериалов: при переключении серии в mpv прогресс сохраняется для каждой серии.
-- Любой другой exe: запускается с URL видео в аргументе.
-
-Как это сделано: `src-tauri/src/init.js` выполняется до Lampa и представляет приложение как NW.js
-(`window.nw`, `window.require` с `fs`, `child_process`, `os`, `path`, `net`). Процессы, HTTP-запросы
-к плееру и обмен с named pipe mpv выполняет `src-tauri/src/external.rs`. Заодно ссылки «открыть в браузере» открываются в системном браузере.
+Workflow `.github/workflows/release.yml` на своей машине с Windows и WSL соберёт Lampa, установщик и пакет,
+подпишет их, проверит подписи и опубликует релиз с `latest.json`.

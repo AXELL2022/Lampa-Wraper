@@ -69,13 +69,14 @@ function Stop-TestApp {
 # Start-Process -Wait would also wait for the Lampa instance the installer starts.
 function Run-Setup([string]$arguments) {
     $p = [System.Diagnostics.Process]::Start($setup, $arguments)
-    $p.WaitForExit()
+    # Окно с вопросом означает ошибку: без предела времени тест ждал бы человека.
+    if (-not $p.WaitForExit(180000)) { $p.Kill(); $p.WaitForExit(); return 'timeout' }
     $p.ExitCode
 }
 function Run-Uninstall {
     $p = [System.Diagnostics.Process]::Start("$dir\uninstall.exe", '/S')
     $p.WaitForExit()
-    for ($i = 0; $i -lt 40 -and (Test-Path $dir); $i++) { Start-Sleep -Milliseconds 500 }
+    for ($i = 0; $i -lt 120 -and (Test-Path $dir); $i++) { Start-Sleep -Milliseconds 500 }
 }
 foreach ($guard in @($dir, $oldDir, $startMenu, $desktop)) { if (Test-Path $guard) { throw "leftover from an earlier run: $guard" } }
 foreach ($guard in @($reg, $oldReg)) { if (Test-Path $guard) { throw "leftover registry key $guard" } }
@@ -123,8 +124,9 @@ Stop-TestApp
 Start-Sleep 1
 
 "== 2. WinUI self-update over the WinUI install (/P /UPDATE, app running)"
-Start-Process "$dir\lampa-winui.exe" | Out-Null
+$running = [System.Diagnostics.Process]::Start("$dir\lampa-winui.exe")
 Start-Sleep 4
+Check 'Lampa is running before the self-update' (-not $running.HasExited)
 Set-Content "$dir\stale-file.txt" 'from an older version'
 Remove-Item $log -ErrorAction SilentlyContinue
 # Другая программа с прежним именем и ключом: это не версия на Tauri
@@ -132,6 +134,8 @@ New-Item -Force $oldReg | Out-Null
 Set-ItemProperty $oldReg DisplayName 'Lampa'
 Set-ItemProperty $oldReg UninstallString "`"$oldDir\Update.exe`" --uninstall"
 $code = Run-Setup '/P /UPDATE'
+# Принудительное завершение даёт код -1. Если окно закрыл человек, код другой и проверка не пройдена.
+Check 'the installer itself closed the running Lampa' ($running.HasExited -and $running.ExitCode -eq -1)
 Check 'foreign program with the old name left alone' ((Test-Path $oldReg) -and (Test-Path "$oldDir\Update.exe"))
 Remove-Item $oldReg
 Remove-Item $oldDir -Recurse
@@ -142,15 +146,18 @@ Check 'lampa-winui.exe present' (Test-Path "$dir\lampa-winui.exe")
 Start-Sleep 5
 $app = Get-Process lampa-winui -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$dir*" }
 Check 'Lampa restarted after the self-update' ([bool]$app)
-Stop-TestApp
-Start-Sleep 1
 
-"== 3. Silent uninstall"
+"== 3. Silent uninstall, app running"
+$running = $app | Select-Object -First 1
+if ($running) { $null = $running.Handle }
+New-Item -ItemType Directory -Force $env:LAMPA_CONFIG_DIR | Out-Null
+Set-Content "$env:LAMPA_CONFIG_DIR\marker.txt" 'settings'
 Run-Uninstall
+Check 'the uninstaller itself closed the running Lampa' ($running -and $running.HasExited -and $running.ExitCode -eq -1)
 Check 'install folder removed' (-not (Test-Path $dir))
 Check 'uninstall key removed' (-not (Test-Path $reg))
 Check 'start menu shortcut removed' (-not (Test-Path $startMenu))
-Check 'user data kept' ((Test-Path "$data\EBWebView") -and (Test-Path "$env:LAMPA_CONFIG_DIR\window.json"))
+Check 'user data kept' ((Test-Path "$data\EBWebView") -and (Test-Path "$env:LAMPA_CONFIG_DIR\marker.txt"))
 
 "== 4. Fresh silent install (/S): no relaunch, desktop shortcut on first install"
 $code = Run-Setup '/S'
@@ -159,6 +166,14 @@ Check 'installed' (Test-Path "$dir\lampa-winui.exe")
 Check "desktop shortcut created ($(Target $desktop))" ((Target $desktop) -eq "$dir\lampa-winui.exe")
 Start-Sleep 3
 Check 'not started without /R or /UPDATE' (-not (Get-Process lampa-winui -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$dir*" }))
+
+"== 5. Program file busy and cannot be closed: nothing is deleted"
+$count = @(Get-ChildItem $dir -Recurse -File).Count
+$busy = [IO.File]::Open("$dir\lampa-winui.exe", 'Open', 'Read', 'Read')
+try { $code = Run-Setup '/S' } finally { $busy.Close() }
+Check "installer stopped ($code)" ($code -eq 2)
+Check 'installed files intact' (@(Get-ChildItem $dir -Recurse -File).Count -eq $count)
+
 Run-Uninstall
 Check 'removed again, desktop shortcut too' (-not (Test-Path $dir) -and -not (Test-Path $desktop) -and -not (Test-Path $reg))
 

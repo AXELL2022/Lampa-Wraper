@@ -1,15 +1,14 @@
 {
-  "name": "lampa-tauri",
-  "version": "1.0.3",
+  "name": "lampa-wraper",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "scripts": {
     "build:lampa": "node scripts/fetch-torrserver.mjs && node scripts/build-lampa.mjs",
-    "dev": "tauri dev",
-    "build": "node scripts/tauri-build.mjs",
-    "tauri": "tauri",
-    "version": "node scripts/set-version.mjs",
     "fetch:torrserver": "node scripts/fetch-torrserver.mjs --force",
+    "dev": "dotnet run --project windows-winui/Lampa.WinUI.csproj",
+    "build:windows": "npm run build:lampa && powershell -NoProfile -ExecutionPolicy Bypass -File windows-winui/installer/build-installer.ps1",
+    "version": "node scripts/set-version.mjs",
     "test": "node --test tests/*.test.mjs"
   },
   "devDependencies": {

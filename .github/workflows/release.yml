@@ -1,21 +1,43 @@
-# Релиз: git tag v1.0.1 && git push origin v1.0.1
-# Собирает свежую Lampa из yumata/lampa-source, приложение, подписывает установщики
-# ключом обновлений и публикует GitHub Release с latest.json для автообновления.
+# Выпуск: npm run version -- 1.2.3, раздел в CHANGELOG.md, тег v1.2.3 и его отправка.
+# Собирает свежую Lampa из yumata/lampa-source, установщик для Windows и пакет для Arch,
+# подписывает их ключом обновлений и публикует релиз с latest.json. Установленные версии
+# 1.0.x (Tauri) находят в нём новый установщик и обновляются сами.
+# Работает на своей машине с Windows: пакет для Linux собирается в её WSL.
 name: Release
 
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Существующий тег, который нужно собрать и опубликовать (например v1.1.0)
+        required: true
+        type: string
+
+concurrency:
+  group: release-${{ inputs.release_tag || github.ref_name }}
+  cancel-in-progress: false
 
 permissions:
   contents: write
 
+env:
+  RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+  # В этом WSL нужны Rust, gtk4, webkitgtk-6.0, pkgconf и base-devel (makepkg).
+  WSL_DISTRO: cachyos
+
 jobs:
   release:
-    runs-on: self-hosted
+    runs-on: [self-hosted, Windows]
+    defaults:
+      run:
+        shell: powershell
+
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
 
       - uses: actions/setup-node@v4
         with:
@@ -23,29 +45,83 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
-      - uses: swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
+      - name: Check that the tag matches the version
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ("v$version" -ne $env:RELEASE_TAG) { throw "Tag $env:RELEASE_TAG does not match version $version (npm run version)" }
 
-      - name: Install wrapper dependencies
+      - name: Extract release notes from CHANGELOG
+        run: node scripts/generate-updater-manifest.mjs --extract-notes
+
+      - name: Install dependencies
         run: npm ci
 
-      - name: Check tag matches app version
-        if: startsWith(github.ref, 'refs/tags/')
-        shell: bash
+      - name: Run tests
         run: |
-          v=$(node -p "require('./src-tauri/tauri.conf.json').version")
-          [ "v$v" = "${GITHUB_REF_NAME}" ] || { echo "Тег ${GITHUB_REF_NAME} не совпадает с версией $v (npm run version -- <версия>)"; exit 1; }
+          npm test
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --locked --manifest-path lampa-core/Cargo.toml
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --locked --manifest-path windows-winui/native/Cargo.toml
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
-      # beforeBuildCommand (npm run build:lampa) клонирует и собирает lampa-source
-      - uses: tauri-apps/tauri-action@v0
+      - name: Download TorrServer and build Lampa
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node scripts/fetch-torrserver.mjs --target windows
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/fetch-torrserver.mjs --target linux
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/build-lampa.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Build the Windows installer
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File windows-winui/installer/build-installer.ps1
+
+      - name: Build the Arch package in WSL
+        run: |
+          New-Item -ItemType Directory -Force release-artifacts/linux | Out-Null
+          # wsl drops backslashes from arguments; wslpath accepts forward slashes.
+          $workspace = $env:GITHUB_WORKSPACE.Replace('\', '/')
+          $repo = "$(wsl -d $env:WSL_DISTRO -- wslpath -a $workspace)".Trim()
+          if ($LASTEXITCODE -or -not $repo) { throw "WSL distribution '$env:WSL_DISTRO' is not available" }
+          # BUILDDIR is inside the Linux file system; the package lands in the checkout.
+          # --nodeps: the GStreamer plugins and xdg-utils are needed to run Lampa, not to build it.
+          $script = "set -e; cd '$repo/linux-gtk/arch'; " +
+            "BUILDDIR=`$HOME/.cache/lampa-makepkg PKGDEST='$repo/release-artifacts/linux' makepkg -f --nodeps --noconfirm"
+          wsl -d $env:WSL_DISTRO -- bash -lc $script
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Sign release files
+        env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if (-not $env:TAURI_SIGNING_PRIVATE_KEY) { throw 'TAURI_SIGNING_PRIVATE_KEY is not set' }
+          New-Item -ItemType Directory -Force release-artifacts/windows | Out-Null
+          Copy-Item windows-winui/installer/out/Lampa_*_x64-setup.exe release-artifacts/windows/
+          $files = Get-ChildItem release-artifacts -Recurse -File | Where-Object { $_.Name -like '*_x64-setup.exe' -or $_.Name -like '*.pkg.tar.zst' }
+          if (@($files).Count -ne 2) { throw "Expected the installer and the package, found: $($files.Name -join ', ')" }
+          foreach ($file in $files) {
+            npx tauri signer sign $file.FullName
+            if ($LASTEXITCODE) { throw "Signing failed for $($file.Name)" }
+          }
+
+      - name: Generate latest.json
+        env:
+          REPO_NAME: ${{ github.repository }}
+        run: node scripts/generate-updater-manifest.mjs
+
+      # The same check Lampa runs after a download, with the published key.
+      - name: Verify signatures
+        run: cargo run --locked --manifest-path lampa-core/Cargo.toml --example verify_release -- dist-release/latest.json dist-release
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: Lampa ${{ github.ref_name }}
-          releaseBody: Сборка Lampa Desktop. Установленное приложение обновится само.
-          releaseDraft: false
-          includeUpdaterJson: true
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: Lampa ${{ env.RELEASE_TAG }}
+          body_path: release-notes.md
+          files: dist-release/*
+          fail_on_unmatched_files: true

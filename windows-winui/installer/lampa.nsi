@@ -100,7 +100,8 @@ Var HadInstall
 
 ; Ждёт до 20 секунд, пока программа FILE завершится (файл можно открыть на запись), потом
 ; завершает её. Завершаются только процессы, запущенные из этого файла: у пользователя может
-; работать свой TorrServer или другая программа с именем lampa.exe.
+; работать свой TorrServer или другая программа с именем lampa.exe. Если не вышло и это,
+; просит закрыть программу, а при отказе останавливает установку, пока ни один файл не удалён.
 !macro WaitForExit FILE
   StrCpy $R8 0
   ${DoWhile} ${FileExists} "${FILE}"
@@ -110,13 +111,18 @@ Var HadInstall
       FileClose $R9
       ${Break}
     ${EndIf}
-    ${If} $R8 >= 40
-      ; Путь передаётся переменной окружения: в нём могут быть кавычки и пробелы.
+    ${If} $R8 = 40
+      ; Нужен 64-битный PowerShell (Sysnative): 32-битный, который достался бы установщику по
+      ; имени, не видит пути 64-битных программ. Сам путь идёт через переменную окружения: в
+      ; нём могут быть кавычки и пробелы.
       System::Call 'kernel32::SetEnvironmentVariableW(w "LAMPA_SETUP_FILE", w "${FILE}")'
-      nsExec::Exec 'powershell -NoProfile -Command "Get-Process | Where-Object { $$_.Path -eq $$env:LAMPA_SETUP_FILE } | Stop-Process -Force"'
+      nsExec::Exec '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "Get-Process | Where-Object { $$_.Path -eq $$env:LAMPA_SETUP_FILE } | Stop-Process -Force"'
       Pop $R9
-      Sleep 1000
-      ${Break}
+    ${ElseIf} $R8 >= 50
+      ${If} ${Cmd} 'MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Не удалось закрыть программу:$\r$\n${FILE}$\r$\n$\r$\nЗакройте её и нажмите «Повтор»." /SD IDCANCEL IDCANCEL'
+        Abort "Программа не закрыта: ${FILE}"
+      ${EndIf}
+      StrCpy $R8 38
     ${EndIf}
     Sleep 500
     IntOp $R8 $R8 + 1
